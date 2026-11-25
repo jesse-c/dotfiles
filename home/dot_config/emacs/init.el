@@ -2000,6 +2000,46 @@ Preserve order within groups and keep the current tab selected."
     :type '(alist :key-type string :value-type string)
     :group 'tab-bar)
 
+  (defun my/tab-group--renamed-tabs (tabs old-name new-name)
+    "Return TABS with group OLD-NAME renamed to NEW-NAME.
+Copy only the renamed tabs, leaving TABS unmodified."
+    (mapcar (lambda (tab)
+              (if (equal (alist-get 'group (cdr tab)) old-name)
+                  (cons (car tab)
+                        (mapcar (lambda (entry)
+                                  (if (eq (car-safe entry) 'group)
+                                      (cons 'group new-name)
+                                    entry))
+                                (cdr tab)))
+                tab))
+            tabs))
+
+  (defun my/tab-group-rename (new-name &optional old-name)
+    "Rename group OLD-NAME to NEW-NAME, defaulting to the current tab's group.
+Every tab in the group is renamed and keeps its position. The group's
+icon moves with it. Refuse a NEW-NAME that's empty or already a group."
+    (interactive
+     (let ((group (funcall tab-bar-tab-group-function (tab-bar--current-tab))))
+       (unless group (user-error "Assign this tab to a group first"))
+       (list (read-string (format "Rename group %s to: " group) nil nil group)
+             group)))
+    (let* ((tabs (funcall tab-bar-tabs-function))
+           (old-name (or old-name
+                         (funcall tab-bar-tab-group-function (tab-bar--current-tab))))
+           (new-name (string-trim new-name)))
+      (unless old-name (user-error "Assign this tab to a group first"))
+      (when (string-empty-p new-name) (user-error "Group name can't be empty"))
+      (unless (equal new-name old-name)
+        (when (seq-some (lambda (tab) (equal (alist-get 'group (cdr tab)) new-name)) tabs)
+          (user-error "Group %s already exists" new-name))
+        (tab-bar-tabs-set (my/tab-group--renamed-tabs tabs old-name new-name))
+        (when-let* ((icon (alist-get old-name my/tab-group-icons nil nil #'equal)))
+          (customize-save-variable
+           'my/tab-group-icons
+           (cons (cons new-name icon)
+                 (assoc-delete-all old-name (copy-tree my/tab-group-icons)))))
+        (force-mode-line-update t))))
+
   (defconst my/tab-group-icon-choices
     '(("None (clear icon)" . "")
       ("◇  Diamond outline" . "◇")
