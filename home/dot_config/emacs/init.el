@@ -2915,6 +2915,7 @@ are defining or executing a macro."
       ("b" "Jump backward" evil-jump-backward)
       ("f" "Jump forward" evil-jump-forward)
       ("w" "Goto word" avy-goto-word-0)
+      ("j" "Go to char (timer)" avy-goto-char-timer)
       ("W" "Goto menu" casual-avy-tmenu)]]
     [["Xref"
       ("a" "Back" xref-go-back)
