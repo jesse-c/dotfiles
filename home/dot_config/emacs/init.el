@@ -3439,6 +3439,11 @@ If BUFFER is provided, close that buffer directly."
                      agent-shell-viewport-edit-mode-map
                      agent-shell-viewport-view-mode-map))
     (keymap-unset map "C-<tab>" t))
+  ;; evil-collection binds C-<tab> in normal state too.
+  (add-hook 'evil-collection-setup-hook
+            (lambda (mode _keymaps)
+              (when (eq mode 'agent-shell)
+                (evil-define-key 'normal agent-shell-mode-map (kbd "C-<tab>") nil))))
 
   ;; Define environment functions after agent-shell is fully loaded
   ;; to avoid void-function errors during byte-compilation
