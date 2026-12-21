@@ -3104,55 +3104,66 @@ Any other ARG goes to `jinx-correct'."
             (jinx--correct-replace overlay (my/jinx-nth-suggestion word arg))))
       (jinx-correct arg)))
 
-  ;; Show the top suggestion faded after misspelled words, as an overlay's
-  ;; after-string, so it's not in the buffer and motions skip it.
-  (defvar-local my/jinx-hint--overlays nil
-    "Hint overlays shown in this buffer.")
+  ;; Beyond highlighting a misspelling: show its top suggestion faded after
+  ;; it, or autocorrect it and show the original struck through. Both are
+  ;; overlays, not buffer text, so motions, search and saving never see them.
 
-  (defvar-local my/jinx-hint--cache nil
+  (defvar-local my/jinx-assist--hints nil
+    "Hint overlays in this buffer.")
+
+  (defvar-local my/jinx-assist--marks nil
+    "Autocorrection overlays in this buffer, latest first.")
+
+  (defvar-local my/jinx-assist--cache nil
     "Top suggestion per word, as (DICTS . TABLE), so a language change resets it.")
 
-  (defun my/jinx-hint--clear ()
-    "Delete this buffer's hints."
-    (mapc #'delete-overlay my/jinx-hint--overlays)
-    (setq my/jinx-hint--overlays nil))
-
-  (defcustom my/jinx-hint-enabled t
-    "Non-nil means show the top suggestion, faded, after misspelled words.
-Turning it off with `setopt' or Customize clears hints in every buffer."
-    :type 'boolean
+  (defcustom my/jinx-assist 'autocorrect
+    "How jinx helps with a misspelling, beyond highlighting it.
+nil          Nothing more.
+`hint'       Show the top suggestion, faded, after the word at point.
+`hint-all'   Show it after every misspelled word in the window.
+`autocorrect'  Replace a word with its top suggestion as you finish
+             typing it, if it's one letter off or two letters swapped,
+             and show the original struck through after it until you
+             leave the line.  `zu' puts the original back, `zg' also adds
+             it to the dictionary.
+Setting it with `setopt' or Customize clears hints and marks everywhere."
+    :type '(choice (const :tag "Off" nil)
+                   (const :tag "Hint for the word at point" hint)
+                   (const :tag "Hint for every visible word" hint-all)
+                   (const :tag "Autocorrect" autocorrect))
     :group 'jinx
+    ;; One variable, so there's no mix of settings that don't go together.
+    ;; Clearing here means switching never leaves the old mode's overlays.
     :set (lambda (symbol value)
            (set-default-toplevel-value symbol value)
-           (unless value
-             (dolist (buffer (buffer-list))
-               (with-current-buffer buffer (my/jinx-hint--clear))))))
-
-  (defcustom my/jinx-hint-scope 'point
-    "Which misspelled words get a hint, when `my/jinx-hint-enabled' is on.
-`point' shows it for the word at point, `visible' for every misspelled
-word in the window."
-    :type '(choice (const :tag "Word at point" point)
-                   (const :tag "Every visible word" visible))
-    :group 'jinx)
+           (dolist (buffer (buffer-list))
+             (with-current-buffer buffer
+               (mapc #'delete-overlay my/jinx-assist--hints)
+               (mapc #'delete-overlay my/jinx-assist--marks)
+               (setq my/jinx-assist--hints nil
+                     my/jinx-assist--marks nil)))))
 
   (defface my/jinx-hint '((t :inherit shadow :slant italic))
     "Face for the suggestion shown after a misspelled word."
     :group 'jinx)
 
-  (defun my/jinx-hint--targets (scope start end)
-    "Return the jinx overlays to hint for SCOPE, between START and END."
-    (pcase scope
-      ('visible (jinx--get-overlays start end t))
-      (_ (seq-take (jinx--get-overlays (max (point-min) (1- (point)))
-                                       (min (point-max) (1+ (point))))
-                   1))))
+  (defface my/jinx-autocorrected '((t :inherit shadow :strike-through t))
+    "Face for the original word shown after an autocorrection."
+    :group 'jinx)
 
-  (defun my/jinx-hint--suggestion (word)
+  ;; Deciding what to suggest or fix.
+
+  (defun my/jinx-assist--text (overlay)
+    "Return the text OVERLAY covers."
+    (buffer-substring-no-properties (overlay-start overlay) (overlay-end overlay)))
+
+  (defun my/jinx-assist--suggestion (word)
     "Return the top suggestion for WORD, or nil, looking each word up once."
-    (unless (eq (car my/jinx-hint--cache) jinx--dicts)
-      (setq my/jinx-hint--cache (cons jinx--dicts (make-hash-table :test #'equal))))
-    (let ((table (cdr my/jinx-hint--cache)))
+    ;; Hints redraw every idle period, and asking enchant is the slow part.
+    (unless (eq (car my/jinx-assist--cache) jinx--dicts)
+      (setq my/jinx-assist--cache (cons jinx--dicts (make-hash-table :test #'equal))))
+    (let ((table (cdr my/jinx-assist--cache)))
       (pcase (gethash word table 'missing)
         ('missing (puthash word
                            (seq-some (lambda (dict) (car (jinx--mod-suggest dict word)))
@@ -3160,36 +3171,170 @@ word in the window."
                            table))
         (suggestion suggestion))))
 
-  (defun my/jinx-hint--make (overlay)
+  (defun my/jinx-assist--near-miss-p (typo fix)
+    "Return non-nil if FIX is close enough to TYPO to replace it unasked."
+    ;; A typo is one letter off or two letters swapped. Anything further
+    ;; is more likely jargon, like gql to Gil. A space means jinx split
+    ;; a word it doesn't know, like chezmoi to "chez moi".
+    (and (not (string-search " " fix))
+         (pcase (string-distance typo fix)
+           (1 t)
+           (2 (equal (seq-sort #'< typo) (seq-sort #'< fix))))))
+
+  (defun my/jinx-assist--word-end-p (char)
+    "Return non-nil if typing CHAR finishes a word."
+    ;; Use jinx's idea of a word, not the buffer's. agent-shell makes '
+    ;; punctuation, so "doesn't" would become "does't".
+    (and (characterp char)
+         (not (eq (with-syntax-table jinx--syntax-table (char-syntax char))
+                  ?w))))
+
+  (defun my/jinx-assist--uncapitalize (word)
+    "Return WORD in lower case if only its first letter is upper case."
+    (let ((case-fold-search nil))
+      (if (string-match-p "\\`[[:upper:]][[:lower:]]+\\'" word)
+          (downcase word)
+        word)))
+
+  ;; Hints.
+
+  (defun my/jinx-assist--hint (overlay)
     "Return a hint overlay after the misspelling OVERLAY, or nil."
-    (when-let* ((fix (my/jinx-hint--suggestion
-                      (buffer-substring-no-properties
-                       (overlay-start overlay) (overlay-end overlay)))))
+    (when-let* ((fix (my/jinx-assist--suggestion (my/jinx-assist--text overlay))))
       (let ((hint (make-overlay (overlay-end overlay) (overlay-end overlay))))
-        (overlay-put hint 'after-string (propertize (concat " " fix) 'face 'my/jinx-hint))
+        ;; `cursor' keeps the cursor before the hint when point is at the
+        ;; end of the word, rather than drawn after it.
+        (overlay-put hint 'after-string
+                     (propertize (concat " " fix) 'face 'my/jinx-hint 'cursor t))
         hint)))
 
-  (defun my/jinx-hint--render (start end)
-    "Replace this buffer's hints with ones for misspellings between START and END."
-    (my/jinx-hint--clear)
-    (when (and my/jinx-hint-enabled jinx-mode)
-      (setq my/jinx-hint--overlays
-            (delq nil (mapcar #'my/jinx-hint--make
-                              (my/jinx-hint--targets my/jinx-hint-scope start end))))))
+  (defun my/jinx-assist--hint-targets (start end)
+    "Return the misspellings to hint between START and END."
+    (when jinx-mode
+      (pcase my/jinx-assist
+        ('hint-all (jinx--get-overlays start end t))
+        ;; jinx--get-overlays sorts by distance from point, so the first is
+        ;; the word point is in or touching.
+        ('hint (seq-take (jinx--get-overlays (max (point-min) (1- (point)))
+                                             (min (point-max) (1+ (point))))
+                         1)))))
 
-  (defun my/jinx-hint-update ()
-    "Show hints in the selected window.
-See `my/jinx-hint-enabled' and `my/jinx-hint-scope'."
-    (with-current-buffer (window-buffer)
-      (my/jinx-hint--render (window-start) (window-end))))
+  (defun my/jinx-assist--render (start end)
+    "Redraw this buffer's hints between START and END, and drop stale marks."
+    (mapc #'delete-overlay my/jinx-assist--hints)
+    (setq my/jinx-assist--hints
+          (delq nil (mapcar #'my/jinx-assist--hint
+                            (my/jinx-assist--hint-targets start end))))
+
+    ;; A mark is only worth showing while I'm still on its line. Deleted
+    ;; overlays have no buffer, which also drops ones that evaporated
+    ;; because their text went, e.g. with Evil's u.
+    (let ((bol (line-beginning-position))
+          (eol (line-end-position)))
+      (dolist (mark my/jinx-assist--marks)
+        (unless (and (overlay-start mark) (<= bol (overlay-start mark) eol))
+          (delete-overlay mark))))
+    (setq my/jinx-assist--marks (seq-filter #'overlay-buffer my/jinx-assist--marks)))
+
+  (defun my/jinx-assist-update ()
+    "Update hints and marks in the selected window, per `my/jinx-assist'."
+    ;; It runs on every idle period, so an error would repeat each time.
+    (with-demoted-errors "my/jinx-assist: %S"
+      (with-current-buffer (window-buffer)
+        (my/jinx-assist--render (window-start) (window-end)))))
+
+  ;; Autocorrect.
+
+  (defun my/jinx-assist--mark (start fix typo)
+    "Return an overlay marking FIX at START as autocorrected from TYPO."
+    (let ((mark (make-overlay start (+ start (length fix)))))
+      (overlay-put mark 'my/jinx-typo typo)
+      (overlay-put mark 'my/jinx-fix fix)
+      (overlay-put mark 'evaporate t)
+      (overlay-put mark 'after-string
+                   (concat " " (propertize typo 'face 'my/jinx-autocorrected)))
+      mark))
+
+  (defun my/jinx-assist--autocorrect ()
+    "Autocorrect the word the character just typed finishes.
+For `post-self-insert-hook'."
+    (when (and (bound-and-true-p jinx-mode)
+               (eq my/jinx-assist 'autocorrect)
+               (my/jinx-assist--word-end-p last-command-event))
+      (let ((end (1- (point))))
+        ;; jinx checks on a timer, so check the word now. Going through
+        ;; jinx keeps its predicates, which skip URLs, code and so on.
+        (jinx--check-region (max (point-min) (1- end)) end)
+        (when-let* ((overlay (seq-find (lambda (ov) (= (overlay-end ov) end))
+                                       (jinx--get-overlays (max (point-min) (1- end)) end)))
+                    (start (overlay-start overlay))
+                    (typo (my/jinx-assist--text overlay))
+                    (fix (my/jinx-assist--suggestion typo))
+                    ((my/jinx-assist--near-miss-p typo fix)))
+          (save-excursion (jinx--correct-replace overlay fix))
+          (push (my/jinx-assist--mark start fix typo) my/jinx-assist--marks)))))
+
+  (defun my/jinx-assist--revert (save)
+    "Put back the original of the autocorrection at point, or else the latest.
+With SAVE non-nil, also add it to the personal dictionary."
+    (let* ((marks (seq-filter #'overlay-buffer my/jinx-assist--marks))
+           (mark (or (seq-find (lambda (mark)
+                                 (<= (overlay-start mark) (point) (overlay-end mark)))
+                               marks)
+                     (car marks)
+                     (user-error "No autocorrection to undo")))
+           (typo (overlay-get mark 'my/jinx-typo)))
+      ;; Putting the typo back over an edited word would lose the edit.
+      (unless (equal (my/jinx-assist--text mark) (overlay-get mark 'my/jinx-fix))
+        (user-error "`%s' has been edited since it was autocorrected"
+                    (my/jinx-assist--text mark)))
+      ;; Deletes the mark too, and the next render drops it from the list.
+      (save-excursion (jinx--correct-replace mark typo))
+      (when save
+        ;; A typo at the start of a sentence is capitalised. Save it in
+        ;; lower case, as jinx and aspell accept a lower case word in
+        ;; either form, but not the other way round.
+        (jinx--save-personal 'add ?@ (my/jinx-assist--uncapitalize typo))
+        ;; Otherwise the word stays highlighted until jinx next checks it.
+        (jinx--recheck-overlays))
+      (message (if save "Kept `%s' and added it to the dictionary" "Put back `%s'")
+               typo)))
+
+  (defun my/jinx-autocorrect-undo ()
+    "Undo the autocorrection at point, or else the latest."
+    (interactive "*")
+    (my/jinx-assist--revert nil))
+
+  (defun my/jinx-autocorrect-undo-and-save ()
+    "Undo the autocorrection at point, or else the latest, and add the word."
+    (interactive "*")
+    (my/jinx-assist--revert t))
+
+  ;; This leans on jinx internals, which an update can rename. Say so at
+  ;; startup instead of failing on each keystroke. The jinx--mod-*
+  ;; functions come from jinx's C module, which only loads with the mode.
+  (when-let* ((missing (seq-remove #'fboundp '(jinx--check-region
+                                               jinx--correct-replace
+                                               jinx--correct-suggestions
+                                               jinx--force-overlays
+                                               jinx--get-overlays
+                                               jinx--recheck-overlays
+                                               jinx--save-personal))))
+    (display-warning 'jinx (format "my/jinx-assist needs %S, gone from jinx"
+                                   missing)))
+
+  (add-hook 'post-self-insert-hook #'my/jinx-assist--autocorrect)
 
   ;; Cancel first, so re-evaluating this doesn't stack timers.
-  (cancel-function-timers #'my/jinx-hint-update)
-  (run-with-idle-timer 0.5 t #'my/jinx-hint-update)
+  (cancel-function-timers #'my/jinx-assist-update)
+  (run-with-idle-timer 0.5 t #'my/jinx-assist-update)
 
   ;; Vim's spelling keys. Evil has them on ispell and flyspell, which I
   ;; don't use. M-$ doesn't reach Emacs, as skhd has Option+Shift+4.
   (evil-define-key 'normal jinx-mode-map (kbd "z=") #'my/jinx-correct)
+  (evil-define-key 'normal jinx-mode-map
+    (kbd "zu") #'my/jinx-autocorrect-undo
+    (kbd "zg") #'my/jinx-autocorrect-undo-and-save)
   (evil-define-key '(normal motion) jinx-mode-map
     (kbd "]s") #'jinx-next
     (kbd "[s") #'jinx-previous))
