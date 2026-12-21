@@ -3080,7 +3080,36 @@ are defining or executing a macro."
     (add-to-list 'embark-repeat-actions #'jinx-previous)
     (add-to-list 'embark-target-injection-hooks
                  (list #'jinx-correct #'embark--ignore-target))
-    (add-to-list 'embark-default-action-overrides '(jinx . jinx-correct))))
+    (add-to-list 'embark-default-action-overrides '(jinx . jinx-correct)))
+
+  (defun my/jinx-nth-suggestion (word n)
+    "Return suggestion N for WORD, numbered as in `jinx-correct'."
+    (let ((suggestion (nth (1- n) (jinx--correct-suggestions word))))
+      (cond
+       ((null suggestion) (user-error "No suggestion %d for `%s'" n word))
+       ((eq (get-text-property 0 'face suggestion) 'jinx-save)
+        (user-error "Suggestion %d for `%s' is a save action" n word))
+       (t suggestion))))
+
+  (defun my/jinx-correct (&optional arg)
+    "Correct the nearest misspelling, taking suggestion ARG if it's a count.
+Like Vim's z=, so 1z= takes the first suggestion without prompting.
+Any other ARG goes to `jinx-correct'."
+    (interactive "*P")
+    (if (and (integerp arg) (> arg 0))
+        (save-excursion
+          (let* ((overlay (car (jinx--force-overlays (window-start) (window-end) t)))
+                 (word (buffer-substring-no-properties
+                        (overlay-start overlay) (overlay-end overlay))))
+            (jinx--correct-replace overlay (my/jinx-nth-suggestion word arg))))
+      (jinx-correct arg)))
+
+  ;; Vim's spelling keys. Evil has them on ispell and flyspell, which I
+  ;; don't use. M-$ doesn't reach Emacs, as skhd has Option+Shift+4.
+  (evil-define-key 'normal jinx-mode-map (kbd "z=") #'my/jinx-correct)
+  (evil-define-key '(normal motion) jinx-mode-map
+    (kbd "]s") #'jinx-next
+    (kbd "[s") #'jinx-previous))
 
 ;; Documentation
 
