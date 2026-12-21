@@ -3104,6 +3104,89 @@ Any other ARG goes to `jinx-correct'."
             (jinx--correct-replace overlay (my/jinx-nth-suggestion word arg))))
       (jinx-correct arg)))
 
+  ;; Show the top suggestion faded after misspelled words, as an overlay's
+  ;; after-string, so it's not in the buffer and motions skip it.
+  (defvar-local my/jinx-hint--overlays nil
+    "Hint overlays shown in this buffer.")
+
+  (defvar-local my/jinx-hint--cache nil
+    "Top suggestion per word, as (DICTS . TABLE), so a language change resets it.")
+
+  (defun my/jinx-hint--clear ()
+    "Delete this buffer's hints."
+    (mapc #'delete-overlay my/jinx-hint--overlays)
+    (setq my/jinx-hint--overlays nil))
+
+  (defcustom my/jinx-hint-enabled t
+    "Non-nil means show the top suggestion, faded, after misspelled words.
+Turning it off with `setopt' or Customize clears hints in every buffer."
+    :type 'boolean
+    :group 'jinx
+    :set (lambda (symbol value)
+           (set-default-toplevel-value symbol value)
+           (unless value
+             (dolist (buffer (buffer-list))
+               (with-current-buffer buffer (my/jinx-hint--clear))))))
+
+  (defcustom my/jinx-hint-scope 'point
+    "Which misspelled words get a hint, when `my/jinx-hint-enabled' is on.
+`point' shows it for the word at point, `visible' for every misspelled
+word in the window."
+    :type '(choice (const :tag "Word at point" point)
+                   (const :tag "Every visible word" visible))
+    :group 'jinx)
+
+  (defface my/jinx-hint '((t :inherit shadow :slant italic))
+    "Face for the suggestion shown after a misspelled word."
+    :group 'jinx)
+
+  (defun my/jinx-hint--targets (scope start end)
+    "Return the jinx overlays to hint for SCOPE, between START and END."
+    (pcase scope
+      ('visible (jinx--get-overlays start end t))
+      (_ (seq-take (jinx--get-overlays (max (point-min) (1- (point)))
+                                       (min (point-max) (1+ (point))))
+                   1))))
+
+  (defun my/jinx-hint--suggestion (word)
+    "Return the top suggestion for WORD, or nil, looking each word up once."
+    (unless (eq (car my/jinx-hint--cache) jinx--dicts)
+      (setq my/jinx-hint--cache (cons jinx--dicts (make-hash-table :test #'equal))))
+    (let ((table (cdr my/jinx-hint--cache)))
+      (pcase (gethash word table 'missing)
+        ('missing (puthash word
+                           (seq-some (lambda (dict) (car (jinx--mod-suggest dict word)))
+                                     jinx--dicts)
+                           table))
+        (suggestion suggestion))))
+
+  (defun my/jinx-hint--make (overlay)
+    "Return a hint overlay after the misspelling OVERLAY, or nil."
+    (when-let* ((fix (my/jinx-hint--suggestion
+                      (buffer-substring-no-properties
+                       (overlay-start overlay) (overlay-end overlay)))))
+      (let ((hint (make-overlay (overlay-end overlay) (overlay-end overlay))))
+        (overlay-put hint 'after-string (propertize (concat " " fix) 'face 'my/jinx-hint))
+        hint)))
+
+  (defun my/jinx-hint--render (start end)
+    "Replace this buffer's hints with ones for misspellings between START and END."
+    (my/jinx-hint--clear)
+    (when (and my/jinx-hint-enabled jinx-mode)
+      (setq my/jinx-hint--overlays
+            (delq nil (mapcar #'my/jinx-hint--make
+                              (my/jinx-hint--targets my/jinx-hint-scope start end))))))
+
+  (defun my/jinx-hint-update ()
+    "Show hints in the selected window.
+See `my/jinx-hint-enabled' and `my/jinx-hint-scope'."
+    (with-current-buffer (window-buffer)
+      (my/jinx-hint--render (window-start) (window-end))))
+
+  ;; Cancel first, so re-evaluating this doesn't stack timers.
+  (cancel-function-timers #'my/jinx-hint-update)
+  (run-with-idle-timer 0.5 t #'my/jinx-hint-update)
+
   ;; Vim's spelling keys. Evil has them on ispell and flyspell, which I
   ;; don't use. M-$ doesn't reach Emacs, as skhd has Option+Shift+4.
   (evil-define-key 'normal jinx-mode-map (kbd "z=") #'my/jinx-correct)
