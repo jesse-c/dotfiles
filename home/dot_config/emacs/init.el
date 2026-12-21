@@ -3441,6 +3441,8 @@ If BUFFER is provided, close that buffer directly."
   (agent-shell-show-welcome-message nil)
   (agent-shell-prefer-viewport-interaction nil)
   (agent-shell-activity-group-expand-by-default 'latest)
+  (agent-shell-show-usage-at-turn-end t)
+  (agent-shell-usage-format-function #'agent-shell-usage-one-line-format)
   ;; Turned on by default upstream 2026-09-21; hits a "No live prompt
   ;; to render above" assertion in agent-shell-prompt.el. Off until
   ;; that settles.
