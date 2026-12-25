@@ -3526,10 +3526,6 @@ With SAVE non-nil, also add it to the personal dictionary."
     :stream t
     :key (lambda () (my/get-password "api.openai.com" "me")))
 
-  (gptel-make-gemini "Gemini"
-    :stream t
-    :key (lambda () (my/get-password "aistudio.google.com" "apikey")))
-
   (defun my/gptel-toggle-sidebar ()
     "Toggle a custom sidebar for a persistent buffer."
     ;; https://github.com/nehrbash/dotfiles/blob/main/Emacs.org#gpt
@@ -3622,39 +3618,6 @@ If BUFFER is provided, close that buffer directly."
   :config
   (keymap-set embark-general-map "?" #'gptel-quick))
 
-(use-package mcp-hub
-  :ensure t
-  (:host github :repo "lizqwerscott/mcp.el")
-  :init
-  (setq mcp-hub-servers
-        `(("github" . (
-                       :command "docker"
-                       :args ("run" "-i" "--rm" "-e" ,(concat "GITHUB_PERSONAL_ACCESS_TOKEN=" (my/get-password "api.github.com" "jesse-c^mcp")) "ghcr.io/github/github-mcp-server")))
-          ("tavily" . (
-                       :command "npx"
-                       :args ("-y" "tavily-mcp@latest")
-                       :env (:TAVILY_API_KEY ,(my/get-password "tavily.com" "apikey"))))
-          ("playwright" . (
-                           :command "npx"
-                           :args ("-y" "@playwright/mcp@latest")))
-          ("dash" . (
-                     :command "uvx"
-                     :args ("--from" "git+https://github.com/Kapeli/dash-mcp-server.git" "dash-mcp-server")))
-          ("emacs" . (
-                       :command "uv"
-                       :args ("--directory" "/Users/jesse/src/github.com/jesse-c/emacs-mcp-server" "run" "emacs-mcp-server")))
-          ("cua" . (
-                     :command "uvx"
-                     :args ("--from" "cua-cli[mcp]" "cua" "serve-mcp")
-                     :env (:CUA_USE_HOST_COMPUTER_SERVER "true")))
-          ("exa" . (:url "https://mcp.exa.ai/mcp"))))
-  :init
-  ;; Defer MCP hub startup to improve Emacs startup performance
-  (defun my/mcp-hub-start-deferred ()
-    "Start MCP hub after a delay to improve startup performance."
-    (run-with-idle-timer 2.0 nil #'mcp-hub-start-all-server))
-  :hook
-  (after-init . my/mcp-hub-start-deferred))
 
 (use-package acp
   :defer t)
@@ -3740,35 +3703,12 @@ If BUFFER is provided, close that buffer directly."
     (setq agent-shell-anthropic-claude-environment nil)
     (message "Agent shell: Using standard Claude"))
 
-  (setq agent-shell-google-authentication
-        (agent-shell-google-make-authentication :login t))
   (setq agent-shell-openai-authentication
         (agent-shell-openai-make-authentication
          :api-key (lambda () (my/get-password "api.openai.com" "me"))))
   (setq agent-shell-goose-authentication
         (agent-shell-make-goose-authentication
          :openai-api-key (lambda () (my/get-password "api.openai.com" "me"))))
-  (setq agent-shell-google-authentication
-        (agent-shell-google-make-authentication
-         :api-key (lambda () (my/get-password "aistudio.google.com" "apikey"))))
-
-  (defun my/agent-shell-opencode-lmstudio-qwen ()
-    "Use LM Studio Qwen model via opencode's native LMStudio provider."
-    (interactive)
-    (setq agent-shell-opencode-default-model-id "lmstudio/qwen/qwen3.6-27b")
-    (message "OpenCode: Using LM Studio (Qwen)"))
-
-  (defun my/agent-shell-opencode-lmstudio-gemma ()
-    "Use LM Studio Gemma model via opencode's native LMStudio provider."
-    (interactive)
-    (setq agent-shell-opencode-default-model-id "lmstudio/google/gemma-4-26b-a4b")
-    (message "OpenCode: Using LM Studio (Gemma)"))
-
-  (defun my/agent-shell-opencode-default ()
-    "Reset opencode to its default model."
-    (interactive)
-    (setq agent-shell-opencode-default-model-id nil)
-    (message "OpenCode: Using default model"))
 
   (defun my/agent-shell-codex-omlx ()
     "Use oMLX local endpoint with Codex."

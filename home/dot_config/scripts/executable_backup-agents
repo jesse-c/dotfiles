@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# backup-agents: Backup AI agent chat histories
+#
+# Usage:
+#   backup-agents                        # backup all agents
+#   backup-agents claude                 # backup Claude Code only
+#   backup-agents --retain-days 90       # backup all, delete backups older than 90 days
+#   backup-agents --retain-days 90 claude
+#   backup-agents --dry-run              # show what would be copied/pruned, no changes
+#
+# RETAIN_DAYS env var is also honoured (flag takes precedence).
+#
+# Claude Code hook (~/.claude/settings.json):
+#   "SessionEnd":  { "type": "command", "command": "backup-agents claude" }
+#   "PreCompact":  { "type": "command", "command": "backup-agents claude" }
+#
+# Cron example (daily at 2am, pruning after 90 days):
+#   0 2 * * * /path/to/backup-agents --retain-days 90
+
+set -euo pipefail
+
+BACKUP_BASE="${BACKUP_BASE:-$HOME/Documents/backups/agents}"
+RETAIN_DAYS="${RETAIN_DAYS:-}"
+DRY_RUN=0
+
+# ── Argument parsing ───────────────────────────────────────────────────────────
+args=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --retain-days)
+      RETAIN_DAYS="$2"
+      shift 2
+      ;;
+    --retain-days=*)
+      RETAIN_DAYS="${1#*=}"
+      shift
+      ;;
+    --dry-run|-n)
+      DRY_RUN=1
+      shift
+      ;;
+    *)
+      args+=("$1")
+      shift
+      ;;
+  esac
+done
+set -- "${args[@]+"${args[@]}"}"
+
+# ── Claude Code ───────────────────────────────────────────────────────────────
+# History lives in ~/.claude/projects/ as JSONL files (one per session).
+# Claude auto-deletes old sessions per cleanupPeriodDays; we copy with
+# --update --no-delete so the backup accumulates and never loses sessions.
+backup_claude() {
+  local src="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+  local dst="$BACKUP_BASE/claude"
+
+  if [[ ! -d "$src" ]]; then
+    echo "claude: source not found: $src" >&2
+    return 1
+  fi
+
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    local new
+    new=$(rsync -a --update --dry-run --itemize-changes "$src/" "$dst/" | grep -c '^>' || true)
+    echo "claude: [dry-run] would copy $new new/updated file(s) to $dst"
+    return
+  fi
+  mkdir -p "$dst"
+  rsync -a --update "$src/" "$dst/"
+  echo "claude: backed up $(find "$src" -name '*.jsonl' | wc -l | tr -d ' ') sessions to $dst"
+}
+
+# ── Pruning ───────────────────────────────────────────────────────────────────
+prune_old() {
+  local dir="$1"
+  local days="$2"
+  local deleted
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    local count
+    count=$(find "$dir" -type f -mtime +"$days" | wc -l | tr -d ' ')
+    if [[ "$count" -gt 0 ]]; then
+      echo "pruned [dry-run] would delete $count file(s) older than ${days} days from $dir"
+    fi
+    return
+  fi
+  deleted=$(find "$dir" -type f -mtime +"$days" -print -delete | wc -l | tr -d ' ')
+  # Remove any empty directories left behind
+  find "$dir" -mindepth 1 -type d -empty -delete 2>/dev/null || true
+  if [[ "$deleted" -gt 0 ]]; then
+    echo "pruned $deleted file(s) older than ${days} days from $dir"
+  fi
+}
+
+# ── Main ──────────────────────────────────────────────────────────────────────
+agents=("${@:-claude}")
+if [[ $# -eq 0 ]]; then
+  agents=(claude)
+fi
+
+for agent in "${agents[@]}"; do
+  case "$agent" in
+    claude)   backup_claude   ;;
+    *)        echo "unknown agent: $agent" >&2 ;;
+  esac
+done
+
+if [[ -n "$RETAIN_DAYS" ]]; then
+  for agent in "${agents[@]}"; do
+    case "$agent" in
+      claude)   prune_old "$BACKUP_BASE/claude"             "$RETAIN_DAYS" ;;
+    esac
+  done
+fi

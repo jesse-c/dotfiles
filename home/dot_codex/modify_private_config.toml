@@ -1,20 +1,35 @@
 {{- /* chezmoi:modify-template */ -}}
-{{- if .chezmoi.stdin -}}
+{{- $registry := include "dot_config/mcp/mcp.json" | replace "${HOME}" .chezmoi.homeDir | fromJson -}}
+{{- $servers := includeTemplate "mcp-client.json.tmpl" (dict "context" . "client" "codex") | fromJson -}}
 {{- $managedBlock := `(?ms)\n?# BEGIN chezmoi: MCP servers\n.*?# END chezmoi: MCP servers\n?` -}}
 {{- $legacyBlock := `(?ms)\n?# BEGIN chezmoi: Emacs MCP\n.*?# END chezmoi: Emacs MCP\n?` -}}
 {{- $config := regexReplaceAll $managedBlock .chezmoi.stdin "" -}}
-{{- $config = regexReplaceAll $legacyBlock $config "" | trimSuffix "\n" -}}
-{{ $config }}
+{{- $config = regexReplaceAll $legacyBlock $config "" -}}
+{{- /* Adopt existing copies of managed servers, including the former manual node_repl. */ -}}
+{{- $lines := list -}}
+{{- $skip := false -}}
+{{- range splitList "\n" $config -}}
+  {{- if regexMatch `^\s*\[.*\]\s*(#.*)?$` . -}}
+    {{- $skip = false -}}
+    {{- $line := . -}}
+    {{- range $name, $_ := $registry.mcpServers -}}
+      {{- if regexMatch (printf `^\s*\[mcp_servers\.%s(\.|\])` (regexQuoteMeta $name)) $line -}}
+        {{- $skip = true -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if not $skip -}}{{- $lines = append $lines . -}}{{- end -}}
+{{- end -}}
+{{- $codex := dict -}}
+{{- range $name, $server := $servers -}}
+  {{- $entry := omit $server "type" "headers" -}}
+  {{- if hasKey $server "headers" -}}{{- $_ := set $entry "http_headers" $server.headers -}}{{- end -}}
+  {{- if hasKey $registry.codex $name -}}{{- $entry = mergeOverwrite $entry (get $registry.codex $name) -}}{{- end -}}
+  {{- $_ := set $codex $name $entry -}}
+{{- end -}}
+{{ join "\n" $lines | trimSuffix "\n" }}
 
 # BEGIN chezmoi: MCP servers
-[mcp_servers.emacs]
-command = "uv"
-args = ["--directory", "{{ .chezmoi.homeDir }}/src/github.com/jesse-c/emacs-mcp-server", "run", "emacs-mcp-server"]
-startup_timeout_sec = 30
-
-[mcp_servers.safari]
-command = "/usr/bin/safaridriver"
-args = ["--mcp"]
-startup_timeout_sec = 30
+# Generated from ~/.config/mcp/mcp.json. Edit its chezmoi source, then apply.
+{{ dict "mcp_servers" $codex | toToml -}}
 # END chezmoi: MCP servers
-{{- end }}

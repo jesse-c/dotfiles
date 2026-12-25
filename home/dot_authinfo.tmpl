@@ -7,7 +7,6 @@ machine api.openai.com login {{ .openai_username_2 }} password {{ onepasswordRea
 machine anthropic.com login me password {{ onepasswordRead "op://Personal/Anthropic/editor" }}
 machine perplexity.ai login apikey password {{ onepasswordRead "op://Personal/Perplexity/API Keys/2025-04-16" }}
 machine codeium.com login apikey password {{ onepasswordRead "op://Personal/Codeium/editor" }}
-machine aistudio.google.com login apikey password {{ onepasswordRead "op://Personal/Google/API/gemini" }}
 machine tavily.com login apikey password {{ onepasswordRead "op://Personal/Tavily/API Keys/default" }}
 machine deepseek.com login apikey password {{ onepasswordRead "op://Personal/DeepSeek/emacs" }}
 machine z.ai login apikey password {{ onepasswordRead "op://Personal/Z/API Keys/claude-code" }}

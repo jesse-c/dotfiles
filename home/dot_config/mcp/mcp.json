@@ -11,14 +11,15 @@
     "emacs": {
       "command": "uv",
       "args": [
-        "run",
         "--directory",
         "${HOME}/src/github.com/jesse-c/emacs-mcp-server",
+        "run",
         "emacs-mcp-server"
       ]
     },
     "exa": {
-      "url": "https://mcp.exa.ai/mcp"
+      "url": "https://mcp.exa.ai/mcp",
+      "type": "http"
     },
     "linear": {
       "url": "https://mcp.linear.app/mcp",
@@ -39,6 +40,7 @@
     "playwright": {
       "command": "npx",
       "args": [
+        "-y",
         "@playwright/mcp@latest"
       ]
     },
@@ -59,6 +61,142 @@
         "firebase-tools@latest",
         "mcp"
       ]
+    },
+    "anybox": {
+      "command": "${HOME}/.local/bin/anybox-mcp",
+      "args": []
+    },
+    "railway": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@railway/mcp-server"
+      ]
+    },
+    "github": {
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "-e",
+        "GITHUB_PERSONAL_ACCESS_TOKEN",
+        "ghcr.io/github/github-mcp-server"
+      ],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_PERSONAL_ACCESS_TOKEN}"
+      }
+    },
+    "node_repl": {
+      "args": [],
+      "command": "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl",
+      "env": {
+        "NODE_REPL_NATIVE_PIPE_CONNECT_TIMEOUT_MS": "1000",
+        "NODE_REPL_NODE_MODULE_DIRS": "/Applications/ChatGPT.app/Contents/Resources/cua_node/lib/node_modules",
+        "NODE_REPL_NODE_PATH": "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node",
+        "NODE_REPL_TRUSTED_CODE_PATHS": "${HOME}/.codex:/Applications/ChatGPT.app/Contents/Resources/cua_node/lib/node_modules",
+        "CODEX_HOME": "${HOME}/.codex",
+        "BROWSER_USE_AVAILABLE_BACKENDS": "chrome,iab,mcpapps",
+        "BROWSER_USE_TINYSKY_ENABLED": "1",
+        "NODE_REPL_INSTRUCTIONS_USE_CASE_BROWSER": "",
+        "NODE_REPL_INSTRUCTIONS_USE_CASE_CHROME": "",
+        "NODE_REPL_INSTRUCTIONS_USE_CASE_COMPUTER_USE": "",
+        "BROWSER_USE_CODEX_APP_BUILD_FLAVOR": "prod",
+        "BROWSER_USE_CODEX_APP_VERSION": "26.1218.51550",
+        "NODE_REPL_TRUSTED_SERVICES": "{\"browser\":\"${HOME}/.codex/plugins/cache/openai-bundled/browser/26.1218.51550/scripts/browser-service.mjs\",\"sky\":\"@oai/sky/service\"}",
+        "SKY_CUA_SERVICE_PATH": "${HOME}/.codex/computer-use/Codex Computer Use.app",
+        "CODEX_CLI_PATH": "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+        "NODE_REPL_LAZY_TRUSTED_WORKER": "0",
+        "SKY_ENABLE_AUDIO": "1",
+        "NODE_REPL_ENABLE_AUDIO": "1",
+        "SKY_AUDIO_MODEL_ALLOWLIST": "[\"gpt-6.3-astra\"]"
+      }
+    },
+    "tavily": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "tavily-mcp@latest"
+      ],
+      "env": {
+        "TAVILY_API_KEY": "${TAVILY_API_KEY}"
+      }
+    },
+    "cua": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "cua-cli[mcp]",
+        "cua",
+        "serve-mcp"
+      ],
+      "env": {
+        "CUA_USE_HOST_COMPUTER_SERVER": "true"
+      }
+    }
+  },
+  "clients": {
+    "codex": [
+      "anybox",
+      "dash-api",
+      "emacs",
+      "exa",
+      "safari",
+      "railway",
+      "node_repl"
+    ],
+    "claude": [
+      "anybox",
+      "dash-api",
+      "emacs",
+      "exa",
+      "safari",
+      "railway"
+    ]
+  },
+  "platforms": {
+    "anybox": [
+      "darwin"
+    ],
+    "dash-api": [
+      "darwin"
+    ],
+    "safari": [
+      "darwin"
+    ],
+    "node_repl": [
+      "darwin"
+    ],
+    "cua": [
+      "darwin"
+    ]
+  },
+  "hosts": {
+    "railway": [
+      "Plinth"
+    ]
+  },
+  "codex": {
+    "emacs": {
+      "startup_timeout_sec": 30
+    },
+    "safari": {
+      "startup_timeout_sec": 30
+    },
+    "anybox": {
+      "startup_timeout_sec": 30,
+      "env_vars": [
+        "ANYBOX_API_KEY"
+      ]
+    },
+    "node_repl": {
+      "env_vars": [
+        "BROWSER_USE_ACCESS_EXECUTOR_ID",
+        "BROWSER_USE_ACCESS_PIPE_PATH",
+        "BROWSER_USE_ACCESS_VERIFYING_IDENTITY",
+        "CODEX_APP_RUNTIME_CLI_PATH"
+      ],
+      "startup_timeout_sec": 120
     }
   }
 }

@@ -1,0 +1,13 @@
+{{- /* Select servers from the shared registry; client-specific syntax is rendered by callers. */ -}}
+{{- $context := .context -}}
+{{- $registry := include "dot_config/mcp/mcp.json" | replace "${HOME}" $context.chezmoi.homeDir | fromJson -}}
+{{- $selected := dict -}}
+{{- range get $registry.clients .client -}}
+  {{- $platforms := get $registry.platforms . -}}
+  {{- $hosts := get $registry.hosts . -}}
+  {{- if and (or (not $platforms) (has $context.chezmoi.os $platforms)) (or (not $hosts) (has $context.chezmoi.hostname $hosts)) -}}
+    {{- if not (hasKey $registry.mcpServers .) -}}{{- fail (printf "Unknown MCP server: %s" .) -}}{{- end -}}
+    {{- $_ := set $selected . (get $registry.mcpServers .) -}}
+  {{- end -}}
+{{- end -}}
+{{- $selected | toPrettyJson -}}

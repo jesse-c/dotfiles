@@ -1,10 +1,5 @@
 {{- /* chezmoi:modify-template */ -}}
-
-{{- $mcpConfig := (include "claude-mcp-servers.json" | fromJson) -}}
-{{- if ne .chezmoi.hostname "Plinth" -}}
-{{-   $mcpConfig = ($mcpConfig | deleteValueAtPath "mcpServers.railway") -}}
-{{- end -}}
-
-{{- if .chezmoi.stdin }}
-{{ fromJson .chezmoi.stdin | setValueAtPath "mcpServers" $mcpConfig.mcpServers | toPrettyJson }}
-{{- end }}
+{{- $servers := includeTemplate "mcp-client.json.tmpl" (dict "context" . "client" "claude") | fromJson -}}
+{{- $config := dict -}}
+{{- if .chezmoi.stdin -}}{{- $config = fromJson .chezmoi.stdin -}}{{- end -}}
+{{- $config | setValueAtPath "mcpServers" $servers | toPrettyJson }}

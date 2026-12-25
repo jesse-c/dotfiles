@@ -1,0 +1,23 @@
+#!/bin/sh
+# Use Anybox's own stdio helper and local API key; never copy the key into dotfiles.
+set -eu
+
+helper="/Applications/Anybox.app/Contents/Helpers/anybox-mcp"
+if [ ! -x "$helper" ]; then
+    echo "anybox-mcp: install Anybox 2.15 or later in /Applications." >&2
+    exit 1
+fi
+
+if [ -z "${ANYBOX_API_KEY:-}" ]; then
+    preferences="$HOME/Library/Group Containers/group.cc.anybox.Anybox/Library/Preferences/group.cc.anybox.Anybox.plist"
+    ANYBOX_API_KEY=$(/usr/libexec/PlistBuddy -c 'Print :APIKey' "$preferences" 2>/dev/null) || {
+        echo "anybox-mcp: open Anybox once, or supply ANYBOX_API_KEY." >&2
+        exit 1
+    }
+fi
+if [ -z "$ANYBOX_API_KEY" ]; then
+    echo "anybox-mcp: no API key found; check Anybox Settings > General." >&2
+    exit 1
+fi
+export ANYBOX_API_KEY
+exec "$helper" "$@"

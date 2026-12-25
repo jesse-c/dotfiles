@@ -4,3 +4,9 @@
 {{ if eq .chezmoi.os "darwin" }}
 Library/LaunchAgents/com.atuin.daemon.plist
 {{ end }}
+
+claude-mcp-servers.json
+
+.config/opencode/opencode.json
+
+.gemini/settings.json
