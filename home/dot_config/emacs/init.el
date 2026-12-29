@@ -2828,9 +2828,11 @@ are defining or executing a macro."
   (require 'corfu-info)
   (require 'corfu-popupinfo)
   (corfu-popupinfo-mode)
-  (add-hook 'emacs-startup-hook
-            (lambda ()
-              (run-with-idle-timer 0.5 nil #'global-corfu-mode)))
+  :config
+  ;; Not on `emacs-startup-hook': elpaca can run this after that hook,
+  ;; e.g. when it's rebuilding everything after clean.sh, and then Corfu
+  ;; never turns on. `:defer' already keeps it off the startup path.
+  (global-corfu-mode)
   :bind (:map corfu-map
               ("S-SPC"      . corfu-insert-separator)
               ("TAB"        . corfu-next)
@@ -4060,14 +4062,11 @@ already existed) would otherwise stack duplicate handlers."
   :ensure t
   (:host github :repo "Exafunction/codeium.el")
 
-  :init
-  ;; codeium-completion-at-point is autoloaded, but you can
-  ;; optionally set a timer, which might speed up things as the
-  ;; codeium local language server takes ~0.2s to start up
-  (add-hook 'emacs-startup-hook
-            (lambda () (run-with-timer 0.1 nil #'codeium-init)))
-
-  :defer t
+  ;; codeium-completion-at-point is autoloaded, but its local language
+  ;; server takes ~0.2s to start, so load it shortly after startup and
+  ;; start the server then. Not via `emacs-startup-hook', which elpaca can
+  ;; run this after, e.g. after clean.sh.
+  :defer 0.1
   :config
   (setq use-dialog-box nil) ;; do not use popup boxes
 
@@ -4098,7 +4097,9 @@ already existed) would otherwise stack duplicate handlers."
   (defun my/codeium ()
     "Decouple codeium from other completions"
     (interactive)
-    (cape-interactive #'codeium-completion-at-point)))
+    (cape-interactive #'codeium-completion-at-point))
+
+  (codeium-init))
 
 ;;; Terminal / Shell
 
