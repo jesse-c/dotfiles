@@ -5203,15 +5203,6 @@ node, or the node has neither. Designed to run from
 (use-package org-download
   :after (org org-roam))
 
-(use-package org-link-favicon
-  :disabled
-  :ensure nil
-  :after (org nerd-icons)
-  :load-path "user/"
-  :hook (org-mode . org-link-favicon-mode)
-  :commands (org-link-favicon-refresh-buffer
-             org-link-favicon-clear-cache))
-
 ;;; UI
 
 (use-package ansi-color
