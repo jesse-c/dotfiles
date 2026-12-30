@@ -1,19 +1,22 @@
 EMACS ?= emacs
 USER_DIR := home/dot_config/emacs/user
 TEST_DIR := tests
+ELISP_TESTS := $(sort $(wildcard $(TEST_DIR)/*-tests.el))
+PYTHON_TESTS := $(wildcard $(TEST_DIR)/test_*.py)
 
-.PHONY: test test-git-sync
-test: test-git-sync ## Run Git sync and Emacs Lisp unit tests
+.PHONY: test test-elisp test-python test-git-sync
+test: test-python test-elisp ## Discover and run Python and Emacs Lisp tests
+
+test-elisp: ## Run every tests/*-tests.el suite
 	$(EMACS) -Q --batch \
 	  --eval '(setq load-prefer-newer t native-comp-enable-subr-trampolines nil)' \
-	  -L $(USER_DIR) -L $(TEST_DIR) \
-	  -l my-agent-shell-safe-tests \
-	  -l my-agent-shell-patches-tests \
-	  -l my-tab-groups-tests \
-	  -l my-eglot-startup-tests \
-	  -l my-org-startup-tests \
-	  -l my-easysession-agent-shell-tests \
+	  -L $(USER_DIR) -L $(TEST_DIR) -L $(TEST_DIR)/helpers \
+	  $(foreach file,$(ELISP_TESTS),-l $(file)) \
 	  -f ert-run-tests-batch-and-exit
 
-test-git-sync: ## Exercise the Git sync alias in disposable repositories
-	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s $(TEST_DIR) -p 'test_git_sync.py' -v
+test-python: ## Run every tests/test_*.py suite
+ifneq ($(strip $(PYTHON_TESTS)),)
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s $(TEST_DIR) -p 'test_*.py' -v
+endif
+
+test-git-sync: test-python ## Compatibility alias for the Python tests
