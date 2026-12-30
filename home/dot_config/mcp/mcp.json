@@ -136,6 +136,12 @@
     }
   },
   "clients": {
+    "pi": [
+      "emacs"
+    ],
+    "antigravity": [
+      "emacs"
+    ],
     "codex": [
       "anybox",
       "dash-api",

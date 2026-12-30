@@ -1,0 +1,11 @@
+{{- /* chezmoi:modify-template */ -}}
+{{- $servers := includeTemplate "mcp-client.json.tmpl" (dict "context" . "client" "antigravity") | fromJson -}}
+{{- $config := dict -}}
+{{- if .chezmoi.stdin -}}{{- $config = fromJson .chezmoi.stdin -}}{{- end -}}
+{{- $existing := get $config "mcpServers" | default dict -}}
+{{- range $name, $server := $servers -}}
+  {{- $entry := omit $server "type" "auth" "url" -}}
+  {{- if hasKey $server "url" -}}{{- $_ := set $entry "serverUrl" $server.url -}}{{- end -}}
+  {{- $_ := set $existing $name $entry -}}
+{{- end -}}
+{{- $config | setValueAtPath "mcpServers" $existing | toPrettyJson }}
